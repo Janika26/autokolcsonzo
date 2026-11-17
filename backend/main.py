@@ -1,4 +1,4 @@
-
+﻿
 import logging
 import os
 
@@ -15,7 +15,7 @@ from backend.database import get_supabase
 
 
 # ==============================
-# BEÁLLÍTÁSOK
+# BEĂLLĂŤTĂSOK
 # ==============================
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -23,9 +23,9 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 logger = logging.getLogger(__name__)
 
 app = FastAPI(
-    title="Autókölcsönző API",
-    description="Felhőalapú autókölcsönző rendszer",
-    version="1.1.0",
+    title="AutĂłkĂ¶lcsĂ¶nzĹ‘ API",
+    description="FelhĹ‘alapĂş autĂłkĂ¶lcsĂ¶nzĹ‘ rendszer",
+    version="1.1.1",
 )
 
 bearer_scheme = HTTPBearer()
@@ -64,7 +64,7 @@ def auth_client():
 
     if not url or not key:
         raise RuntimeError(
-            "Hiányzik a SUPABASE_URL vagy SUPABASE_KEY!"
+            "HiĂˇnyzik a SUPABASE_URL vagy SUPABASE_KEY!"
         )
 
     return create_client(url, key)
@@ -80,26 +80,26 @@ def bejelentkezett_felhasznalo(
         result = client.auth.get_user(token)
 
         if not result.user:
-            raise ValueError("Érvénytelen token")
+            raise ValueError("Ă‰rvĂ©nytelen token")
 
         return token
 
     except Exception:
         raise HTTPException(
             status_code=401,
-            detail="Érvénytelen vagy lejárt bejelentkezés."
+            detail="Ă‰rvĂ©nytelen vagy lejĂˇrt bejelentkezĂ©s."
         )
 
 
 # ==============================
-# ALAP VÉGPONTOK
+# ALAP VĂ‰GPONTOK
 # ==============================
 
 @app.get("/")
 def home():
     return {
         "status": "ok",
-        "message": "Az Autókölcsönző API működik!"
+        "message": "Az AutĂłkĂ¶lcsĂ¶nzĹ‘ API mĹ±kĂ¶dik!"
     }
 
 
@@ -127,7 +127,7 @@ def database_test():
         }
 
     except Exception as e:
-        logger.exception("Supabase adatbázishiba")
+        logger.exception("Supabase adatbĂˇzishiba")
 
         raise HTTPException(
             status_code=503,
@@ -139,7 +139,7 @@ def database_test():
 
 
 # ==============================
-# REGISZTRÁCIÓ
+# REGISZTRĂCIĂ“
 # ==============================
 
 @app.post("/regisztracio")
@@ -154,19 +154,19 @@ def regisztracio(adatok: Regisztracio):
 
         return {
             "status": "success",
-            "message": "Regisztráció feldolgozva. Ellenőrizd az e-mailjeidet!",
+            "message": "RegisztrĂˇciĂł feldolgozva. EllenĹ‘rizd az e-mailjeidet!",
             "email_confirmation_required": result.session is None
         }
 
     except AuthApiError:
         raise HTTPException(
             status_code=400,
-            detail="A regisztráció nem sikerült."
+            detail="A regisztrĂˇciĂł nem sikerĂĽlt."
         )
 
 
 # ==============================
-# BEJELENTKEZÉS
+# BEJELENTKEZĂ‰S
 # ==============================
 
 @app.post("/bejelentkezes")
@@ -182,7 +182,7 @@ def bejelentkezes(adatok: Bejelentkezes):
         if not result.session:
             raise HTTPException(
                 status_code=401,
-                detail="Nem sikerült létrehozni a munkamenetet."
+                detail="Nem sikerĂĽlt lĂ©trehozni a munkamenetet."
             )
 
         return {
@@ -194,12 +194,12 @@ def bejelentkezes(adatok: Bejelentkezes):
     except AuthApiError:
         raise HTTPException(
             status_code=401,
-            detail="Hibás bejelentkezési adatok vagy meg nem erősített e-mail."
+            detail="HibĂˇs bejelentkezĂ©si adatok vagy meg nem erĹ‘sĂ­tett e-mail."
         )
 
 
 # ==============================
-# AUTÓK LISTÁZÁSA
+# AUTĂ“K LISTĂZĂSA
 # ==============================
 
 @app.get("/autok")
@@ -224,16 +224,16 @@ def autok_listazasa():
         }
 
     except Exception:
-        logger.exception("Nem sikerült lekérni az autókat")
+        logger.exception("Nem sikerĂĽlt lekĂ©rni az autĂłkat")
 
         raise HTTPException(
             status_code=503,
-            detail="Nem sikerült lekérni az autókat."
+            detail="Nem sikerĂĽlt lekĂ©rni az autĂłkat."
         )
 
 
 # ==============================
-# AUTÓ HOZZÁADÁSA
+# AUTĂ“ HOZZĂADĂSA
 # ==============================
 
 @app.post("/autok", status_code=201)
@@ -244,8 +244,8 @@ def auto_hozzaadasa(
     try:
         client = auth_client()
 
-        # A művelet a bejelentkezett felhasználó
-        # Supabase jogosultságaival történik.
+        # A mĹ±velet a bejelentkezett felhasznĂˇlĂł
+        # Supabase jogosultsĂˇgaival tĂ¶rtĂ©nik.
         client.postgrest.auth(token)
 
         result = (
@@ -256,14 +256,15 @@ def auto_hozzaadasa(
 
         return {
             "status": "success",
-            "message": "Az autó sikeresen rögzítve!",
+            "message": "Az autĂł sikeresen rĂ¶gzĂ­tve!",
             "auto": result.data
         }
 
     except Exception:
-        logger.exception("Autó hozzáadása sikertelen")
+        logger.exception("AutĂł hozzĂˇadĂˇsa sikertelen")
 
         raise HTTPException(
             status_code=503,
-            detail="Nem sikerült rögzíteni az autót."
+            detail="Nem sikerĂĽlt rĂ¶gzĂ­teni az autĂłt."
         )
+
