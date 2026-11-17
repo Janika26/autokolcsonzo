@@ -1,0 +1,24 @@
+
+# Titkos konfigurációk
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Fordított alkalmazások
+build/
+dist/
+*.exe
+
+# IDE
+.vscode/
+.idea/
+
+# Naplók
+*.log
