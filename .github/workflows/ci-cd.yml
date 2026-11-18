@@ -42,4 +42,76 @@ jobs:
 
       - name: Docker image epitese
         run: |
-          docker build -t autokolcsonzo-api:latest .
+          docker build -t autokolcsonzo:latest .
+
+  deploy:
+    name: Automatikus Docker telepites
+    runs-on: [self-hosted, Windows, X64]
+    needs: [test, docker]
+
+    # Pull request eseten ne telepitsen
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    concurrency:
+      group: autokolcsonzo-local-deploy
+      cancel-in-progress: false
+
+    steps:
+      - name: Forraskod letoltese
+        uses: actions/checkout@v4
+
+      - name: Docker image epitese helyben
+        shell: powershell
+        run: |
+          docker build -t autokolcsonzo:latest .
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Alkalmazas telepitese
+        shell: powershell
+        run: |
+          $envFile = "C:\xampp\htdocs\python\autokolcsonzö\backend\.env"
+
+          if (-not (Test-Path $envFile)) {
+            throw "Nem talalhato a helyi Supabase .env fajl!"
+          }
+
+          docker rm -f autokolcsonzo-app 2>$null
+
+          docker run -d `
+            --name autokolcsonzo-app `
+            --restart unless-stopped `
+            -p 8001:8000 `
+            --env-file "$envFile" `
+            autokolcsonzo:latest
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "A Docker kontener inditasa sikertelen!"
+          }
+
+      - name: Alkalmazas ellenorzese
+        shell: powershell
+        run: |
+          $success = $false
+
+          for ($i = 1; $i -le 15; $i++) {
+            try {
+              $response = Invoke-RestMethod `
+                -Uri "http://localhost:8001/health" `
+                -TimeoutSec 5
+
+              if ($response.status -eq "healthy") {
+                $success = $true
+                break
+              }
+            }
+            catch {
+              Start-Sleep -Seconds 2
+            }
+          }
+
+          if (-not $success) {
+            docker logs --tail 50 autokolcsonzo-app
+            throw "Az alkalmazas nem indult el megfeleloen!"
+          }
+
+          Write-Host "Sikeres automatikus telepites!"
