@@ -69,7 +69,7 @@ jobs:
       - name: Alkalmazas telepitese
         shell: powershell
         run: |
-          $envFile = "C:\xampp\htdocs\python\autokolcsonzö\backend\.env"
+          $envFile = "C:\autokolcsonzo-config\.env"
 
           if (-not (Test-Path $envFile)) {
             throw "Nem talalhato a helyi Supabase .env fajl!"
