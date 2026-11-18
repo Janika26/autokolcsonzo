@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Autókölcsönző</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/script.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <section id="loginScreen" class="screen">
+      <h1>Autókölcsönző</h1>
+      <div class="card">
+        <h2>Bejelentkezés</h2>
+        <form id="loginForm">
+          <label for="loginEmail">E-mail-cím</label><input id="loginEmail" type="email" autocomplete="username" required>
+          <label for="loginPassword">Jelszó</label><input id="loginPassword" type="password" autocomplete="current-password" required>
+          <button type="submit">Belépés</button>
+        </form>
+        <button type="button" class="secondary" id="showRegister">Regisztráció</button>
+        <p class="message" id="loginMessage" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+    <section id="registerScreen" class="screen hidden">
+      <h1>Autókölcsönző</h1>
+      <div class="card">
+        <h2>Regisztráció</h2>
+        <form id="registerForm">
+          <label for="registerEmail">E-mail-cím</label><input id="registerEmail" type="email" autocomplete="email" required>
+          <label for="registerPassword">Jelszó</label><input id="registerPassword" type="password" autocomplete="new-password" minlength="8" required>
+          <label for="registerPassword2">Jelszó újra</label><input id="registerPassword2" type="password" autocomplete="new-password" minlength="8" required>
+          <button type="submit">Regisztráció</button>
+        </form>
+        <button type="button" class="secondary" id="backToLogin">Vissza</button>
+        <p class="message" id="registerMessage" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+    <section id="menuScreen" class="screen hidden">
+      <h1>Autókölcsönző</h1><p id="welcomeText"></p>
+      <div class="card"><h2>Főmenü</h2>
+        <button type="button" id="carsButton">Autók listázása</button>
+        <button type="button" id="rentalsButton">Bérléseim</button>
+        <button type="button" id="addCarButton">Autó hozzáadása</button>
+        <button type="button" class="secondary" id="logoutButton">Kijelentkezés</button>
+      </div>
+    </section>
+    <section id="carsScreen" class="screen hidden">
+      <h1>Autók</h1><div id="carsList" class="stack"></div>
+      <button type="button" class="secondary" id="backFromCars">Vissza a főmenübe</button>
+    </section>
+    <section id="rentalsScreen" class="screen hidden">
+      <h1>Bérléseim</h1><div id="rentalsList" class="stack"></div>
+      <button type="button" class="secondary" id="backFromRentals">Vissza a főmenübe</button>
+    </section>
+    <section id="addCarScreen" class="screen hidden">
+      <h1>Autó hozzáadása</h1>
+      <div class="card">
+        <form id="addCarForm">
+          <label for="carPlate">Rendszám</label><input id="carPlate" type="text" maxlength="20" placeholder="ABC-123" required>
+          <label for="carName">Típus</label><input id="carName" type="text" maxlength="150" placeholder="Ford Focus" required>
+          <label for="carPrice">Napi bérleti díj (Ft)</label><input id="carPrice" type="number" min="1000" max="100000" step="1" required>
+          <label for="carCategory">Autó kategóriája</label><select id="carCategory" required><option value="szemelyauto">Személyautó</option><option value="teherauto">Teherautó</option></select>
+          <label for="carExtras">Extrák</label><input id="carExtras" type="text" placeholder="Klíma, GPS">
+          <label for="carNotes">Megjegyzés</label><textarea id="carNotes" rows="3"></textarea>
+          <button type="submit" id="saveCarButton">Autó hozzáadása</button>
+        </form>
+        <button type="button" class="secondary" id="backFromAddCar">Vissza</button>
+        <p class="message" id="addCarMessage" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+    <section id="bookingScreen" class="screen hidden">
+      <h1>Autófoglalás</h1>
+      <div class="card"><p id="bookingCarText"></p>
+        <form id="bookingForm">
+          <label for="bookingName">Bérlő neve</label><input id="bookingName" type="text" minlength="2" maxlength="150" required>
+          <label for="bookingStart">Kezdő dátum</label><input id="bookingStart" type="date" required>
+          <label for="bookingEnd">Végdátum</label><input id="bookingEnd" type="date" required>
+          <label for="bookingEmail">E-mail-cím</label><input id="bookingEmail" type="email" required>
+          <button type="submit" id="saveBookingButton">Foglalás</button>
+        </form>
+        <button type="button" class="secondary" id="backFromBooking">Vissza az autókhoz</button>
+        <p class="message" id="bookingMessage" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
