@@ -1,4 +1,7 @@
-import pyodbc
+import json
+import os
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
@@ -26,13 +29,37 @@ FONT_INPUT = ("Arial", 11)
 # ADATBÁZIS KAPCSOLAT
 # =========================
 
-conn = pyodbc.connect(
-    "DRIVER={SQL Server};"
-    "SERVER=localhost;"
-    "DATABASE=AutokolcsonzoDB;"
-    "Trusted_Connection=yes;"
-)
-cursor = conn.cursor()
+API_BASE_URL = os.getenv("AUTOKOLCSONZO_API_URL", "http://localhost:8001").rstrip("/")
+access_token = None
+
+class ApiHiba(Exception):
+    pass
+
+def api_request(method, path, payload=None, auth=True):
+    headers = {"Accept": "application/json"}
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+    if auth:
+        if not access_token:
+            raise ApiHiba("A művelethez jelentkezz be!")
+        headers["Authorization"] = f"Bearer {access_token}"
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+    req = Request(API_BASE_URL + path, data=data, headers=headers, method=method)
+    try:
+        with urlopen(req, timeout=15) as response:
+            raw = response.read()
+            return json.loads(raw.decode("utf-8")) if raw else {}
+    except HTTPError as exc:
+        try:
+            body = json.loads(exc.read().decode("utf-8"))
+            detail = body.get("detail", f"HTTP {exc.code}")
+            if isinstance(detail, list):
+                detail = "; ".join(str(x.get("msg", x)) if isinstance(x, dict) else str(x) for x in detail)
+        except (ValueError, UnicodeDecodeError):
+            detail = f"HTTP {exc.code}: Sikertelen kérés."
+        raise ApiHiba(str(detail)) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise ApiHiba(f"Nem érhető el az API ({API_BASE_URL}). Ellenőrizd a Docker-konténert!") from exc
 
 # =========================
 # GUI ALAP
@@ -292,10 +319,10 @@ def create_scrollable(parent):
 
 
 def torles_confirm(berles_id):
-    valasz = messagebox.askyesno("Megerősítés", "Biztos törölni akarod a bérlést?")
-    if valasz:
-        berles_lemondas(berles_id)
-        berlesek_listazasa()
+    if messagebox.askyesno("Megerősítés", "Biztosan lemondod a saját bérlésedet?"):
+        if berles_lemondas(berles_id):
+            berlesek_listazasa()
+
 
 
 # =========================
@@ -339,9 +366,11 @@ def exit():
 
 
 def vendeg():
-    global user
+    global user, access_token
     user = "Vendég"
+    access_token = None
     menu_screen()
+
 
 
 # =========================
@@ -349,39 +378,32 @@ def vendeg():
 # =========================
 def login_screen():
     clear_frame()
-
-    tk.Label(
-        main_frame, text="Bejelentkezés", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE
-    ).pack(anchor="w", pady=(0, 15))
-
+    tk.Label(main_frame, text="Bejelentkezés", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE).pack(anchor="w", pady=(0,15))
     card = tk.Frame(main_frame, bg=CARD_COLOR, padx=20, pady=20)
     card.pack(fill="x")
-
-    label(card, "Felhasználónév").pack(anchor="w", pady=(0, 6))
-    user_entry = entry(card)
-    user_entry.pack(fill="x", pady=(0, 14), ipady=8)
-
-    label(card, "Jelszó").pack(anchor="w", pady=(0, 6))
-    pass_entry = entry(card)
-    pass_entry.config(show="*")
-    pass_entry.pack(fill="x", pady=(0, 18), ipady=8)
-
+    label(card, "E-mail-cím").pack(anchor="w", pady=(0,6))
+    email_entry = entry(card)
+    email_entry.pack(fill="x", pady=(0,14), ipady=8)
+    label(card, "Jelszó").pack(anchor="w", pady=(0,6))
+    pass_entry = form_entry(card, show="*")
+    pass_entry.pack(fill="x", pady=(0,18), ipady=8)
     def belep():
-        global user
-        cursor.execute(
-            "SELECT * FROM felhasznalok WHERE felhasznalonev=? AND jelszo=?",
-            user_entry.get(),
-            pass_entry.get(),
-        )
-
-        if cursor.fetchone():
-            user = user_entry.get()
+        global user, access_token
+        email = email_entry.get().strip()
+        password = pass_entry.get()
+        if not email or not password:
+            messagebox.showerror("Hiba", "Add meg az e-mail-címet és a jelszót!")
+            return
+        try:
+            result = api_request("POST", "/bejelentkezes", {"email":email,"jelszo":password}, auth=False)
+            access_token = result["access_token"]
+            user = email
             menu_screen()
-        else:
-            messagebox.showerror("Hiba", "Hibás adatok!")
-
-    button(card, "Belépés", belep).pack(fill="x", pady=(0, 10))
+        except (ApiHiba, KeyError) as e:
+            messagebox.showerror("Bejelentkezési hiba", str(e))
+    button(card, "Belépés", belep).pack(fill="x", pady=(0,10))
     button(card, "Vissza", start_screen).pack(fill="x")
+
 
 
 # =========================
@@ -389,278 +411,149 @@ def login_screen():
 # =========================
 def register_screen():
     clear_frame()
-
-    # ===== HEADER =====
-    tk.Label(
-        main_frame, text="Regisztráció", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE
-    ).pack(anchor="w", pady=(0, 15))
-
-    # ===== KÁRTYA =====
+    tk.Label(main_frame, text="Regisztráció", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE).pack(anchor="w", pady=(0,15))
     card = tk.Frame(main_frame, bg=CARD_COLOR, padx=20, pady=20)
     card.pack(fill="x")
-
-    # ===== FELHASZNÁLÓNÉV =====
-    label(card, "Felhasználónév").pack(anchor="w", pady=(0, 6))
-    user_entry = form_entry(card)
-    user_entry.pack(fill="x", pady=(0, 14), ipady=8)
-
-    # ===== JELSZÓ =====
-    label(card, "Jelszó").pack(anchor="w", pady=(0, 6))
+    label(card, "E-mail-cím").pack(anchor="w", pady=(0,6))
+    email_entry = form_entry(card)
+    email_entry.pack(fill="x", pady=(0,14), ipady=8)
+    label(card, "Jelszó (minimum 8 karakter)").pack(anchor="w", pady=(0,6))
     pass_entry = form_entry(card, show="*")
-    pass_entry.pack(fill="x", pady=(0, 14), ipady=8)
-
-    # ===== JELSZÓ MÉG EGYSZER =====
-    label(card, "Jelszó újra").pack(anchor="w", pady=(0, 6))
+    pass_entry.pack(fill="x", pady=(0,14), ipady=8)
+    label(card, "Jelszó újra").pack(anchor="w", pady=(0,6))
     pass2_entry = form_entry(card, show="*")
-    pass2_entry.pack(fill="x", pady=(0, 18), ipady=8)
-
-    # ===== REGISZTRÁCIÓ LOGIKA =====
+    pass2_entry.pack(fill="x", pady=(0,18), ipady=8)
     def reg():
-        username = user_entry.get().strip()
-        password = pass_entry.get().strip()
-        password2 = pass2_entry.get().strip()
-
-        if not username or not password:
-            messagebox.showerror("Hiba", "Tölts ki minden mezőt!")
+        email = email_entry.get().strip()
+        password = pass_entry.get()
+        if "@" not in email or len(password) < 8:
+            messagebox.showerror("Hiba", "Adj meg érvényes e-mail-címet és legalább 8 karakteres jelszót!")
             return
-
-        if password != password2:
+        if password != pass2_entry.get():
             messagebox.showerror("Hiba", "A jelszavak nem egyeznek!")
             return
-
         try:
-            cursor.execute(
-                "INSERT INTO felhasznalok (felhasznalonev, jelszo) VALUES (?, ?)",
-                username,
-                password,
-            )
-            conn.commit()
-
-            messagebox.showinfo("OK", "Sikeres regisztráció!")
-            start_screen()
-
-        except:
-            messagebox.showerror("Hiba", "Felhasználónév már létezik!")
-
-    # ===== GOMBOK =====
-    button(card, "Regisztráció", reg).pack(fill="x", pady=(0, 10))
+            result = api_request("POST", "/regisztracio", {"email":email,"jelszo":password}, auth=False)
+            if result.get("email_confirmation_required"):
+                messagebox.showinfo("Regisztráció", "Regisztráció feldolgozva. Ellenőrizd az e-mailjeidet!")
+            else:
+                messagebox.showinfo("Regisztráció", "Sikeres regisztráció! Most jelentkezz be.")
+            login_screen()
+        except ApiHiba as e:
+            messagebox.showerror("Regisztrációs hiba", str(e))
+    button(card, "Regisztráció", reg).pack(fill="x", pady=(0,10))
     button(card, "Vissza", start_screen).pack(fill="x")
+
 
 
 # =========================
 # FŐMENÜ
 # =========================
+def kijelentkezes():
+    global user, access_token
+    user = None
+    access_token = None
+    start_screen()
+
 def menu_screen():
     clear_frame()
-
-    tk.Label(
-        main_frame,
-        text=f"Felhasználó: {user}",
-        bg=BG_COLOR,
-        fg=TEXT_COLOR,
-        font=FONT_TITLE,
-    ).pack(anchor="w", pady=10)
-
+    tk.Label(main_frame, text=f"Felhasználó: {user}", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE).pack(anchor="w", pady=10)
     button(main_frame, "Autók listázása", autok_listazasa).pack(fill="x", pady=5)
-    button(main_frame, "Bérlések", berlesek_listazasa).pack(fill="x", pady=5)
-
-    if user != "Vendég":
+    if access_token:
+        button(main_frame, "Saját bérléseim", berlesek_listazasa).pack(fill="x", pady=5)
         button(main_frame, "Autó hozzáadása", auto_hozzaadas).pack(fill="x", pady=5)
+    button(main_frame, "Kijelentkezés", kijelentkezes).pack(fill="x", pady=15)
 
-    button(main_frame, "Kijelentkezés", start_screen).pack(fill="x", pady=15)
 
 
 # =========================
 # AUTÓK LISTÁZÁSA + BÉRLÉS
 # =========================
 def autok_listazasa():
+    try:
+        autok = api_request("GET", "/autok", auth=False).get("autok", [])
+        berlesek = api_request("GET", "/berlesek").get("berlesek", []) if access_token else []
+    except ApiHiba as e:
+        messagebox.showerror("Hiba", str(e))
+        return
     clear_frame()
-
-    # ===== HEADER =====
-    header = tk.Frame(main_frame, bg=BG_COLOR)
-    header.pack(fill="x")
-
-    tk.Label(header, text="Autók", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE).pack(
-        anchor="w", pady=10
-    )
-
-    # ===== SCROLL TERÜLET =====
-    content_frame = tk.Frame(main_frame, bg=BG_COLOR)
-    content_frame.pack(fill="both", expand=True)
-
-    scrollable_frame = create_scrollable(content_frame)
-
-    # ===== ADATOK =====
-    cursor.execute("""
-        SELECT a.*,
-        CASE
-            WHEN EXISTS (
-                SELECT 1 FROM berlesek b
-                WHERE b.auto_id = a.id
-                AND NOT (
-                    b.veg_datum < CAST(GETDATE() AS DATE) OR
-                    b.kezdet_datum > CAST(GETDATE() AS DATE)
-                )
-            )
-            THEN 0 ELSE 1
-        END AS elerheto
-        FROM autok a
-    """)
-
-    autok = cursor.fetchall()
-
+    tk.Label(main_frame, text="Autók", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE).pack(anchor="w", pady=10)
+    content = tk.Frame(main_frame, bg=BG_COLOR)
+    content.pack(fill="both", expand=True)
+    scroll = create_scrollable(content)
+    today = datetime.today().date().isoformat()
     for auto in autok:
-        card = tk.Frame(scrollable_frame, bg=CARD_COLOR, padx=12, pady=12)
+        # A backend csak a saját bérléseket adja vissza; mások foglaltságát nem tudjuk biztosan megállapítani.
+        sajat_ma = any(str(b.get("auto_id")) == str(auto.get("id")) and b.get("kezdet_datum", "") <= today <= b.get("veg_datum", "") for b in berlesek)
+        card = tk.Frame(scroll, bg=CARD_COLOR, padx=12, pady=12)
         card.pack(fill="x", pady=6)
-
-        status = "Elérhető" if auto.elerheto == 1 else "Használatban"
-
-        szoveg = (
-            f"Rendszám: {auto.rendszam}\n"
-            f"Típus: {auto.tipus}\n"
-            f"Ár: {auto.berleti_dij} Ft / nap\n"
-            f"Kategória: {auto.auto_tipus}\n"
-            f"Extrák: {auto.extra_adat if auto.extra_adat else '-'}\n"
-            f"Megjegyzés: {auto.megjegyzes if auto.megjegyzes else '-'}\n"
-            f"Állapot: {status}"
-        )
-
-        tk.Label(
-            card, text=szoveg, bg=CARD_COLOR, fg=TEXT_COLOR, justify="left", anchor="w"
-        ).pack(side="left", fill="x", expand=True)
-
+        status = "Ma saját foglalásban" if sajat_ma else "Foglaltság a mentéskor ellenőrizve"
+        szoveg = (f"Rendszám: {auto.get('rendszam','-')}\nTípus: {auto.get('tipus','-')}\n"
+                  f"Ár: {auto.get('berleti_dij','-')} Ft / nap\nKategória: {auto.get('auto_tipus','-')}\n"
+                  f"Extrák: {auto.get('extra_adat') or '-'}\nMegjegyzés: {auto.get('megjegyzes') or '-'}\n"
+                  f"Állapot: {status}")
+        tk.Label(card, text=szoveg, bg=CARD_COLOR, fg=TEXT_COLOR, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
         jobb = tk.Frame(card, bg=CARD_COLOR)
         jobb.pack(side="right", padx=10)
-
-        if auto.elerheto == 1:
-            button(jobb, "Bérlés", lambda id=auto.id: berel_auto(id)).pack()
+        if access_token:
+            button(jobb, "Bérlés", lambda id=auto["id"]: berel_auto(id)).pack()
         else:
-            tk.Label(jobb, text="Nem elérhető", bg=CARD_COLOR, fg="tomato").pack()
+            tk.Label(jobb, text="Bérléshez jelentkezz be", bg=CARD_COLOR, fg=MUTED_TEXT).pack()
+    button(main_frame, "Vissza", menu_screen).pack(fill="x", pady=10)
 
-    # ===== FOOTER =====
-    footer = tk.Frame(main_frame, bg=BG_COLOR)
-    footer.pack(fill="x", pady=10)
-
-    button(footer, "Vissza", menu_screen).pack(fill="x")
 
 
 # =========================
 # AUTÓ HOZZÁADÁS
 # =========================
 def auto_hozzaadas():
-    if user == "Vendég":
+    if not access_token:
         messagebox.showerror("Hiba", "Ehhez be kell jelentkezni!")
         return
-
     clear_frame()
-
-    # ===== HEADER =====
-    header = tk.Frame(main_frame, bg=BG_COLOR)
-    header.pack(fill="x")
-
-    tk.Label(
-        header, text="Autó hozzáadása", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE
-    ).pack(anchor="w", pady=(0, 15))
-
-    # ===== SCROLL TERÜLET =====
-    content_frame = tk.Frame(main_frame, bg=BG_COLOR)
-    content_frame.pack(fill="both", expand=True)
-
-    scrollable_frame = create_scrollable(content_frame)
-
-    # ===== FORM KÁRTYA =====
-    form_card = tk.Frame(scrollable_frame, bg=CARD_COLOR, padx=20, pady=20)
-    form_card.pack(fill="x", pady=5)
-
-    label(form_card, "Rendszám").pack(anchor="w", pady=(0, 6))
-    rendszam = entry(form_card)
-    rendszam.pack(fill="x", pady=(0, 14), ipady=8)
-    rendszam.bind("<KeyRelease>", format_rendszam)
-
-    label(form_card, "Típus").pack(anchor="w", pady=(0, 6))
-    tipus = entry(form_card)
-    tipus.pack(fill="x", pady=(0, 14), ipady=8)
-
-    label(form_card, "Ár").pack(anchor="w", pady=(0, 6))
-    vcmd = (root.register(csak_szam), "%P")
-
-    ar = tk.Entry(
-        form_card,
-        font=FONT_INPUT,
-        bd=0,
-        bg=INPUT_BG,
-        fg=TEXT_COLOR,
-        insertbackground=TEXT_COLOR,
-        relief="flat",
-        validate="key",
-        validatecommand=vcmd,
-    )
-
-    ar.pack(fill="x", pady=(0, 14), ipady=8)
-
-    label(form_card, "Autó típusa").pack(anchor="w", pady=(0, 6))
+    tk.Label(main_frame, text="Autó hozzáadása", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE).pack(anchor="w", pady=(0,15))
+    content = tk.Frame(main_frame, bg=BG_COLOR)
+    content.pack(fill="both", expand=True)
+    card = tk.Frame(create_scrollable(content), bg=CARD_COLOR, padx=20, pady=20)
+    card.pack(fill="x", pady=5)
+    fields = {}
+    for key, title in [("rendszam","Rendszám"),("tipus","Típus"),("berleti_dij","Ár (Ft/nap)"),("extra_adat","Extrák"),("megjegyzes","Megjegyzés")]:
+        label(card, title).pack(anchor="w", pady=(0,6))
+        e = entry(card)
+        e.pack(fill="x", pady=(0,14), ipady=8)
+        fields[key] = e
+    fields["rendszam"].bind("<KeyRelease>", format_rendszam)
+    label(card, "Autó típusa").pack(anchor="w", pady=(0,6))
     auto_tipus_var = tk.StringVar(value="szemelyauto")
-    combo = combobox(form_card, auto_tipus_var, ["szemelyauto", "teherauto"])
-    combo.pack(fill="x", pady=(0, 14), ipady=6)
-
-    label(form_card, "Extrák").pack(anchor="w", pady=(0, 6))
-    extra_entry = entry(form_card)
-    extra_entry.pack(fill="x", pady=(0, 14), ipady=8)
-
-    label(form_card, "Megjegyzés").pack(anchor="w", pady=(0, 18))
-    megjegyzes_entry = entry(form_card)
-    megjegyzes_entry.pack(fill="x", pady=(0, 18), ipady=8)
-
+    combobox(card, auto_tipus_var, ["szemelyauto","teherauto"]).pack(fill="x", pady=(0,14), ipady=6)
     def hozzaad():
-        try:
-            if (
-                not rendszam.get().strip()
-                or not tipus.get().strip()
-                or not ar.get().strip()
-            ):
-                messagebox.showerror("Hiba", "Minden kötelező mezőt tölts ki!")
-                return
-
-            ar_ertek = int(ar.get())
-
-            #  MINIMUM ÁR
-            if ar_ertek < 1000:
-                messagebox.showerror("Hiba", "Minimum ár: 1000 Ft!")
-                return
-            if ar_ertek > 100000:
-                messagebox.showerror("Hiba", "Túl magas ár!")
-                return
-
-            cursor.execute(
-                """
-                INSERT INTO autok (rendszam, tipus, berleti_dij, auto_tipus, extra_adat, megjegyzes)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """,
-                rendszam.get().strip(),
-                tipus.get().strip(),
-                ar_ertek,  #  ITT IS EZ!
-                auto_tipus_var.get(),
-                extra_entry.get().strip(),
-                megjegyzes_entry.get().strip(),
-            )
-
-            conn.commit()
-            messagebox.showinfo("OK", "Autó hozzáadva!")
-            menu_screen()
-
-        except ValueError:
-            messagebox.showerror("Hiba", "Az ár csak szám lehet!")
-        except Exception as e:
-            messagebox.showerror("Hiba", f"Hiba történt: {e}")
-
-            if not ervenyes_rendszam(rendszam.get().strip()):
-                messagebox.showerror(
-                    "Hiba", "Hibás rendszám! Pl: ABC-123 vagy ABCD-123"
-                )
+        rendszam = fields["rendszam"].get().strip().upper()
+        tipus = fields["tipus"].get().strip()
+        if not ervenyes_rendszam(rendszam):
+            messagebox.showerror("Hiba", "Hibás rendszám! Például ABC-123 vagy ABCD-123")
             return
+        if not tipus:
+            messagebox.showerror("Hiba", "Add meg az autó típusát!")
+            return
+        try:
+            ar = int(fields["berleti_dij"].get().strip())
+        except ValueError:
+            messagebox.showerror("Hiba", "Az ár egész szám legyen!")
+            return
+        if not 1000 <= ar <= 100000:
+            messagebox.showerror("Hiba", "Az ár 1000 és 100000 Ft között lehet!")
+            return
+        data = {"rendszam":rendszam,"tipus":tipus,"berleti_dij":ar,"auto_tipus":auto_tipus_var.get(),
+                "extra_adat":fields["extra_adat"].get().strip(),"megjegyzes":fields["megjegyzes"].get().strip()}
+        try:
+            api_request("POST", "/autok", data)
+            messagebox.showinfo("Siker", "Autó hozzáadva a közös adatbázishoz!")
+            menu_screen()
+        except ApiHiba as e:
+            messagebox.showerror("Hiba", str(e))
+    button(card, "Hozzáadás", hozzaad).pack(fill="x", pady=(0,10))
+    button(card, "Vissza", menu_screen).pack(fill="x")
 
-    button(form_card, "Hozzáadás", hozzaad).pack(fill="x", pady=(0, 10))
-    button(form_card, "Vissza", menu_screen).pack(fill="x")
 
 
 from abc import ABC
@@ -705,212 +598,102 @@ class Berles:
 
 
 def berel_auto(auto_id):
+    if not access_token:
+        messagebox.showerror("Hiba", "A foglaláshoz jelentkezz be!")
+        return
     clear_frame()
-
-    tk.Label(
-        main_frame, text="Foglalás", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE
-    ).pack(anchor="w", pady=(0, 15))
-
-    form_card = tk.Frame(main_frame, bg=CARD_COLOR, padx=20, pady=20)
-    form_card.pack(fill="x", pady=5)
-
-    label(form_card, "Kezdő dátum (ÉÉÉÉ.HH.NN)").pack(anchor="w", pady=(0, 6))
-    kezdet_entry = form_entry(form_card)
-    kezdet_entry.pack(fill="x", pady=(0, 14), ipady=8)
-    kezdet_entry.bind("<KeyRelease>", format_datum)
-    kezdet_entry.bind("<FocusOut>", datum_mezo_ellenorzes)
-
-    label(form_card, "Vég dátum (ÉÉÉÉ.HH.NN)").pack(anchor="w", pady=(0, 6))
-    veg_entry = form_entry(form_card)
-    veg_entry.pack(fill="x", pady=(0, 14), ipady=8)
-    veg_entry.bind("<KeyRelease>", format_datum)
-    veg_entry.bind("<FocusOut>", datum_mezo_ellenorzes)
-
-    label(form_card, "Email (opcionális)").pack(anchor="w", pady=(0, 6))
-    email_entry = form_entry(form_card)
-    email_entry.pack(fill="x", pady=(0, 14), ipady=8)
-
-    if user == "Vendég":
-        label(form_card, "Név").pack(anchor="w", pady=(0, 6))
-        nev_entry = form_entry(form_card)
-        nev_entry.pack(fill="x", pady=(0, 18), ipady=8)
-    else:
-        nev_entry = None
-
+    tk.Label(main_frame, text="Foglalás", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE).pack(anchor="w", pady=(0,15))
+    card = tk.Frame(main_frame, bg=CARD_COLOR, padx=20, pady=20)
+    card.pack(fill="x", pady=5)
+    label(card, "Kezdő dátum (ÉÉÉÉ.HH.NN)").pack(anchor="w", pady=(0,6))
+    kezdet_entry = form_entry(card)
+    kezdet_entry.pack(fill="x", pady=(0,14), ipady=8)
+    label(card, "Végdátum (ÉÉÉÉ.HH.NN)").pack(anchor="w", pady=(0,6))
+    veg_entry = form_entry(card)
+    veg_entry.pack(fill="x", pady=(0,14), ipady=8)
+    for e in (kezdet_entry, veg_entry):
+        e.insert(0, datetime.today().strftime("%Y.%m.%d"))
+        e.bind("<KeyRelease>", format_datum)
+        e.bind("<FocusOut>", datum_mezo_ellenorzes)
+    label(card, "Bérlő neve").pack(anchor="w", pady=(0,6))
+    nev_entry = form_entry(card)
+    nev_entry.pack(fill="x", pady=(0,14), ipady=8)
+    label(card, "E-mail-cím").pack(anchor="w", pady=(0,6))
+    email_entry = form_entry(card)
+    email_entry.insert(0, user or "")
+    email_entry.pack(fill="x", pady=(0,18), ipady=8)
     def ment():
-        kezdet = kezdet_entry.get().strip()
-        veg = veg_entry.get().strip()
-        email = email_entry.get().strip()
-
-        if not kezdet or not veg:
-            messagebox.showerror("Hiba", "Add meg a kezdő és vég dátumot!")
-            return
-
-        if user == "Vendég":
-            berlo_nev = nev_entry.get().strip()
-            if not berlo_nev:
-                messagebox.showerror("Hiba", "Add meg a neved!")
-                return
-        else:
-            berlo_nev = user
-
+        kezdet, veg = kezdet_entry.get().strip(), veg_entry.get().strip()
         ok, msg = ervenyes_datumok(kezdet, veg)
         if not ok:
             messagebox.showerror("Hiba", msg)
             return
-
-        kezdet_sql = datetime.strptime(kezdet, "%Y.%m.%d").strftime("%Y-%m-%d")
-        veg_sql = datetime.strptime(veg, "%Y.%m.%d").strftime("%Y-%m-%d")
-
-        if not szabad_e(auto_id, kezdet_sql, veg_sql):
-            messagebox.showerror("Hiba", "Az autó ebben az időszakban már foglalt!")
+        nev, email = nev_entry.get().strip(), email_entry.get().strip()
+        if len(nev) < 2 or "@" not in email:
+            messagebox.showerror("Hiba", "Add meg a bérlő nevét és érvényes e-mail-címét!")
             return
-
+        data = {"auto_id":auto_id,"berlo_nev":nev,"kezdet_datum":datetime.strptime(kezdet,"%Y.%m.%d").date().isoformat(),
+                "veg_datum":datetime.strptime(veg,"%Y.%m.%d").date().isoformat(),"email":email}
         try:
-            cursor.execute(
-                """
-                INSERT INTO berlesek (auto_id, berlo_nev, kezdet_datum, veg_datum, email)
-                VALUES (?, ?, ?, ?, ?)
-            """,
-                auto_id,
-                berlo_nev,
-                kezdet_sql,
-                veg_sql,
-                email,
-            )
-
-            conn.commit()
-            messagebox.showinfo("Siker", "A foglalás sikeresen mentve lett!")
+            api_request("POST", "/berlesek", data)
+            messagebox.showinfo("Siker", "A foglalás sikeresen mentve a közös adatbázisba!")
             menu_screen()
+        except ApiHiba as e:
+            messagebox.showerror("Foglalási hiba", str(e))
+    button(card, "Foglalás", ment).pack(fill="x", pady=(0,10))
+    button(card, "Vissza", autok_listazasa).pack(fill="x")
 
-        except Exception as e:
-            messagebox.showerror("Hiba", f"Mentési hiba: {e}")
-
-    button(form_card, "Foglalás", ment).pack(fill="x", pady=(0, 10))
-    button(form_card, "Vissza", autok_listazasa).pack(fill="x")
 
 
 def berles_lemondas(berles_id):
-    cursor.execute("SELECT * FROM berlesek WHERE id=?", berles_id)
+    try:
+        api_request("DELETE", f"/berlesek/{berles_id}")
+        messagebox.showinfo("Siker", "A foglalás lemondva!")
+        return True
+    except ApiHiba as e:
+        messagebox.showerror("Hiba", str(e))
+        return False
 
-    if not cursor.fetchone():
-        messagebox.showerror("Hiba", "Nincs ilyen bérlés!")
-        return
-
-    cursor.execute("DELETE FROM berlesek WHERE id=?", berles_id)
-    conn.commit()
-
-    messagebox.showinfo("OK", "Bérlés törölve!")
 
 
 def berlesek_listazasa():
+    if not access_token:
+        messagebox.showerror("Hiba", "A bérlések megtekintéséhez jelentkezz be!")
+        return
+    try:
+        berlesek = api_request("GET", "/berlesek").get("berlesek", [])
+        autok = api_request("GET", "/autok", auth=False).get("autok", [])
+    except ApiHiba as e:
+        messagebox.showerror("Hiba", str(e))
+        return
+    auto_map = {str(a["id"]):a for a in autok}
     clear_frame()
-
-    # ===== HEADER =====
-
-    header = tk.Frame(main_frame, bg=BG_COLOR)
-    header.pack(fill="x")
-
-    tk.Label(header, text="Bérlések", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE).pack(
-        anchor="w", pady=10
-    )
-
-    # ===== SCROLL TERÜLET =====
-
-    content_frame = tk.Frame(main_frame, bg=BG_COLOR)
-    content_frame.pack(fill="both", expand=True)
-
-    scrollable_frame = create_scrollable(content_frame)
-
-    # ===== ADATOK =====
-
-    cursor.execute("""
-        SELECT b.id, a.rendszam, a.tipus, b.berlo_nev, b.kezdet_datum, b.veg_datum
-        FROM berlesek b
-        JOIN autok a ON b.auto_id = a.id
-        ORDER BY b.kezdet_datum
-    """)
-
-    berlesek = cursor.fetchall()
-
+    tk.Label(main_frame, text="Saját bérléseim", bg=BG_COLOR, fg=TEXT_COLOR, font=FONT_TITLE).pack(anchor="w", pady=10)
+    content = tk.Frame(main_frame, bg=BG_COLOR)
+    content.pack(fill="both", expand=True)
+    scroll = create_scrollable(content)
     if not berlesek:
-        tk.Label(
-            scrollable_frame, text="Nincs bérlés még.", bg=BG_COLOR, fg=MUTED_TEXT
-        ).pack(pady=20)
-    else:
-        for row in berlesek:
-            card = tk.Frame(scrollable_frame, bg=CARD_COLOR, padx=15, pady=15)
-            card.pack(fill="x", pady=6)
+        tk.Label(scroll, text="Nincs még bérlésed.", bg=BG_COLOR, fg=MUTED_TEXT).pack(pady=20)
+    for b in berlesek:
+        auto = auto_map.get(str(b.get("auto_id")), {})
+        card = tk.Frame(scroll, bg=CARD_COLOR, padx=15, pady=15)
+        card.pack(fill="x", pady=6)
+        veg = b.get("veg_datum") or ""
+        status = "Aktív / jövőbeli" if veg >= datetime.today().date().isoformat() else "Lejárt"
+        szoveg = (f"Rendszám: {auto.get('rendszam','-')}\nTípus: {auto.get('tipus','-')}\n"
+                  f"Bérlő: {b.get('berlo_nev','-')}\nKezdet: {b.get('kezdet_datum','-')}\n"
+                  f"Vég: {veg or '-'}\nStátusz: {status}")
+        tk.Label(card, text=szoveg, bg=CARD_COLOR, fg=TEXT_COLOR, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
+        button(card, "Lemondás", lambda id=b["id"]: torles_confirm(id)).pack(side="right", padx=10)
+    button(main_frame, "Vissza", menu_screen).pack(fill="x", pady=10)
 
-            ma = datetime.today().date()
-            veg = row.veg_datum
-
-            # NULL védelem
-            if veg is None:
-                status = "Ismeretlen"
-                status_color = "gray"
-            else:
-                if isinstance(veg, str):
-                    veg = datetime.strptime(veg, "%Y-%m-%d").date()
-                elif isinstance(veg, datetime):
-                    veg = veg.date()
-
-                status = "Aktív" if veg >= ma else "Lejárt"
-                status_color = "#4CAF50" if status == "Aktív" else "tomato"
-
-            szoveg = (
-                f"Rendszám: {row.rendszam}\n"
-                f"Típus: {row.tipus}\n"
-                f"Bérlő: {row.berlo_nev}\n"
-                f"Kezdet: {row.kezdet_datum}\n"
-                f"Vég: {row.veg_datum}\n"
-                f"Státusz: {status}"
-            )
-
-            tk.Label(
-                card,
-                text=szoveg,
-                bg=CARD_COLOR,
-                fg=TEXT_COLOR,
-                justify="left",
-                anchor="w",
-            ).pack(side="left", fill="x", expand=True)
-
-            jobb = tk.Frame(card, bg=CARD_COLOR)
-            jobb.pack(side="right")
-
-            # státusz szín
-            tk.Label(
-                jobb,
-                text=status,
-                bg=CARD_COLOR,
-                fg=status_color,
-                font=("Arial", 10, "bold"),
-            ).pack(pady=(0, 8))
-
-            # törlés gomb
-            button(jobb, "Törlés", lambda id=row.id: torles_confirm(id)).pack()
-
-    # ===== FOOTER =====
-    footer = tk.Frame(main_frame, bg=BG_COLOR)
-    footer.pack(fill="x", pady=10)
-
-    button(footer, "Vissza", menu_screen).pack(fill="x")
 
 
 def szabad_e(auto_id, kezdet, veg):
-    cursor.execute(
-        """
-    SELECT * FROM berlesek
-    WHERE auto_id = ?
-    AND NOT (veg_datum < ? OR kezdet_datum > ?)
-    """,
-        auto_id,
-        kezdet,
-        veg,
-    )
+    # A foglaltságot a backend/adatbázis ellenőrzi az INSERT során.
+    # A régi helyi SQL lekérdezésre már nincs szükség.
+    return True
 
-    return cursor.fetchone() is None
 
 
 def ervenyes_datumok(kezdet, veg):
@@ -929,7 +712,7 @@ def ervenyes_datumok(kezdet, veg):
         if v < k:
             return False, "A vég dátum nem lehet korábbi, mint a kezdő dátum!"
 
-        if (v - k).days > 14:
+        if (v - k).days + 1 > 14:
             return False, "Maximum 14 napra lehet bérelni!"
 
         return True, ""
